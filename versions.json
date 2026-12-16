@@ -9,12 +9,21 @@
     }
   },
   {
+    "version": "v2.4.4",
+    "title": "v2.4.4",
+    "aliases": [
+      "release-candidate",
+      "latest"
+    ],
+    "properties": {
+      "commit": "89018b7933961d40489e9dcdb7b78f467ebb9cca",
+      "date": "2026-12-15T18:42:05-08:00"
+    }
+  },
+  {
     "version": "v2.4.3",
     "title": "v2.4.3",
-    "aliases": [
-      "latest",
-      "release-candidate"
-    ],
+    "aliases": [],
     "properties": {
       "commit": "4b7f25c9f09b4696fdde338e02ec10134b27ffea",
       "date": "2026-11-20T15:08:08-08:00"
