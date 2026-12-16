@@ -11,9 +11,13 @@ import pyopenms as oms
 from ProteomicIO import as_text, load_idxml, meta_text, mzml_ms2_native_ids, mzml_scans, scan_number
 
 
-BASE_FEATURES = [
-    "SpecId", "Label", "ScanNr", "retentiontime", "deltamass",
-    "ExpMass", "CalcMass", "mass", "peplen", "enzN", "enzC",
+# Percolator stops reading metadata at the first scoring feature.
+PIN_METADATA = ["SpecId", "Label", "ScanNr", "ExpMass", "CalcMass", "retentiontime"]
+PIN_FILE_FIELD = "FileName"
+PIN_TRAILING_FIELDS = ["Peptide", "Proteins"]
+
+BASE_FEATURES = PIN_METADATA + [
+    "deltamass", "mass", "peplen", "enzN", "enzC",
     "enzInt", "dm", "absdm", "score",
 ]
 
@@ -146,14 +150,14 @@ def export(args):
     features = (BASE_FEATURES[:9]
                 + [f"charge{z}" for z in range(min(charges), max(charges) + 1)]
                 + BASE_FEATURES[9:] + sorted(extra - set(BASE_FEATURES))
-                + ["Peptide", "Proteins"])
+                + PIN_TRAILING_FIELDS)
     oms.PercolatorInfile.store("openms.pin", peptides, [feature.encode() for feature in features],
                               args.enzyme.encode(), min(charges), max(charges))
     with open("openms.pin", newline="", encoding="utf-8") as source:
         reader = csv.DictReader(source, delimiter="\t")
         rows = list(reader)
         fields = reader.fieldnames
-    if not fields or fields[-1] != "Proteins":
+    if not fields or fields[-2:] != PIN_TRAILING_FIELDS:
         raise ValueError("OpenMS PIN has an unexpected header")
     for row in rows:
         # OpenMS emits multiple protein accessions as extra trailing TSV cells.
@@ -164,11 +168,16 @@ def export(args):
             f"OpenMS exported {len(rows)} PIN rows for {len(locations)} PSMs; "
             "cannot preserve the idXML mapping"
         )
-    include_file_name = "FileName" in fields
-    fields = [field for field in fields if field != "FileName"]
+    include_file_name = PIN_FILE_FIELD in fields
     expected_column = "hyperscore" if args.search_engine.lower() == "sage" else "log10_evalue"
-    if expected_column not in fields:
-        fields = fields[:-1] + [expected_column, fields[-1]]
+    missing_metadata = [field for field in PIN_METADATA if field not in fields]
+    if missing_metadata:
+        raise ValueError(f"OpenMS PIN lacks required columns: {missing_metadata}")
+    excluded_fields = set(PIN_METADATA + PIN_TRAILING_FIELDS + [PIN_FILE_FIELD])
+    scoring_fields = [field for field in fields if field not in excluded_fields]
+    if expected_column not in scoring_fields:
+        scoring_fields.append(expected_column)
+    fields = PIN_METADATA + [PIN_FILE_FIELD] + scoring_fields + PIN_TRAILING_FIELDS
     mapping = []
     rows_by_run = {index: [] for index in range(len(paths))}
     for rank, (row, location) in enumerate(zip(rows, locations), 1):
@@ -176,10 +185,13 @@ def export(args):
          run_index, file_identifier) = location
         if int(row["ScanNr"]) != scan:
             raise ValueError("OpenMS PIN order or scan numbers differ from the idXML")
-        if include_file_name and row.pop("FileName") != file_identifier:
+        if include_file_name and row[PIN_FILE_FIELD] != file_identifier:
             raise ValueError("OpenMS PIN source-file order differs from the idXML")
-        spec_id = f"run_{run_index + 1:02d}.{scan}.{scan}.{charge}_{rank}"
+        run_name = f"run_{run_index + 1:02d}"
+        spec_id = f"{run_name}.{scan}.{scan}.{charge}_{rank}"
         row["SpecId"] = spec_id
+        # Keep equal scan and mass pairs from different fractions separate in Percolator.
+        row[PIN_FILE_FIELD] = f"{run_name}.mzML"
         row[score_column] = str(score)
         row["retentiontime"] = str(float(row["retentiontime"]) / 60.0)
         mapping.append((spec_id, pid_index, hit_index))

@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Keep mass and fraction metadata ahead of scoring features in MSBooster PIN exports and place engine scores before `Peptide` (#48).
+
 ## [2.4.3] - 2026-11-20
 
 ### Changed
