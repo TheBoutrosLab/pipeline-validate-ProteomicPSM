@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve original MSFragger DIA ranks in protein group EasyPQP exports (#51).
+
 ## [2.4.4] - 2026-12-15
 
 ### Fixed
