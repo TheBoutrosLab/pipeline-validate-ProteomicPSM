@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -22,6 +23,27 @@ from ProteomicIO import as_text, load_idxml, match_raw_file, meta_text, scan_num
 
 
 GroupKey = tuple[str, ...]
+
+
+def read_msfragger_rank(pid: oms.PeptideIdentification, source: str) -> int:
+    """Read the original DIA rank and check its pepXML provenance when available."""
+    reference = meta_text(pid, "spectrum_reference")
+    rank_text = meta_text(pid, "msfragger_rank")
+    if not re.fullmatch(r"[1-9][0-9]*", rank_text):
+        value = repr(rank_text) if rank_text else "missing"
+        raise ValueError(
+            f"Expected a positive msfragger_rank in {source} at {reference}, got {value}"
+        )
+    rank = int(rank_text)
+    pepxml = meta_text(pid, "msfragger_pepxml")
+    if pepxml:
+        suffix = re.search(r"_rank([0-9]+)\.pepXML$", pepxml, flags=re.IGNORECASE)
+        # MSFragger may write rank 1 without a rank suffix.
+        if rank != (int(suffix[1]) if suffix else 1):
+            raise ValueError(
+                f"msfragger_rank {rank} disagrees with {pepxml!r} in {source} at {reference}"
+            )
+    return rank
 
 
 @dataclass(frozen=True)
@@ -219,6 +241,7 @@ def export(
                 all_raw_paths.append(raw)
     selected = {}
     tied_spectra = set()
+    ranked_identities = {}
     passing_psms = 0
     unmapped_psms = 0
     scan_cache = {}
@@ -233,6 +256,10 @@ def export(
         raw_paths = [Path(name) for name in sample["mzmls"]]
 
         runs, peptides = load_idxml(sample["idxml"])
+        ranked = any(
+            pid.metaValueExists("msfragger_rank") or pid.metaValueExists("msfragger_pepxml")
+            for pid in peptides
+        )
         source_stems = []
         if runs:
             source_paths = []
@@ -249,16 +276,31 @@ def export(
             ):
                 raise ValueError(f"Expected lower-is-better q-values in {sample['idxml']}")
             q_value = float(hit.getScore())
-            if q_value > threshold:
-                continue
-            if hit.metaValueExists("target_decoy") and "decoy" in as_text(
+            is_decoy = hit.metaValueExists("target_decoy") and "decoy" in as_text(
                 hit.getMetaValue("target_decoy")
-            ).lower():
+            ).lower()
+            excluded = q_value > threshold or is_decoy
+            if excluded and not ranked:
                 continue
-            passing_psms += 1
+            rank = read_msfragger_rank(pid, sample["idxml"]) if ranked else 0
             native_id = meta_text(pid, "spectrum_reference")
             scan = scan_number(native_id)
             raw = match_raw_file(pid, scan, raw_paths, source_stems, scan_cache)
+            charge = hit.getCharge()
+            # Ranked candidates are identified by run, scan and rank. Legacy
+            # inputs use charge in place of rank, in a separate key space.
+            key = (raw.name, scan, ranked, rank if ranked else charge)
+            if ranked:
+                identity = (as_text(hit.getSequence().toUniModString()), charge)
+                previous_identity = ranked_identities.setdefault(key, identity)
+                if identity != previous_identity:
+                    raise ValueError(
+                        f"Conflicting PSMs for {raw.name}, scan {scan}, msfragger_rank {rank} "
+                        f"in {sample['idxml']}: {previous_identity!r} and {identity!r}"
+                    )
+            if excluded:
+                continue
+            passing_psms += 1
             # Only Epifany can revise peptide-to-protein evidence during
             # inference. Its output replaces links from the q-value idXML.
             evidence_accessions = {
@@ -281,16 +323,13 @@ def export(
                 continue
             mapped_psms += 1
             group = next(iter(groups))
-            charge = hit.getCharge()
             peptide = as_text(hit.getSequence().toUnmodifiedString())
-            key = (raw.name, scan, charge)
             mapped_accessions = frozenset(
                 accession for accession in evidence_accessions
                 if accession and not accession.startswith(decoy_string)
             )
-            candidate = (q_value, peptide, group, accepted_groups.leaders[group], raw.stem,
-                         mapped_accessions)
-            # A spectrum contributes one PSM: keep its best q-value, but drop
+            candidate = (q_value, peptide, group, charge, mapped_accessions)
+            # A key contributes one PSM: keep its best q-value, but drop
             # equal-score ties that disagree on peptide or protein group.
             previous = selected.get(key)
             if previous is None or q_value < previous[0]:
@@ -299,7 +338,7 @@ def export(
             elif q_value == previous[0] and (peptide, group) != (previous[1], previous[2]):
                 tied_spectra.add(key)
             elif q_value == previous[0]:
-                selected[key] = (*previous[:5], previous[5] | mapped_accessions)
+                selected[key] = (*previous[:4], previous[4] | mapped_accessions)
 
     for key in tied_spectra:
         selected.pop(key, None)
@@ -307,18 +346,21 @@ def export(
     # sequence if its surviving spectra point to different accepted groups.
     peptide_groups = defaultdict(set)
     peptide_accessions = defaultdict(set)
-    for _, peptide, group, _, _, mapped_accessions in selected.values():
+    for _, peptide, group, _, mapped_accessions in selected.values():
         peptide_groups[peptide].add(group)
         peptide_accessions[peptide].update(mapped_accessions)
     ambiguous = {peptide for peptide, groups in peptide_groups.items() if len(groups) > 1}
 
     psm_rows = []
     peptide_rows = []
-    for (raw_name, scan, charge), (_, peptide, group, _, raw_stem, _) in sorted(selected.items()):
+    for (raw_name, scan, ranked, rank_or_charge), candidate in sorted(selected.items()):
+        _, peptide, _, charge, _ = candidate
         if peptide in ambiguous:
             continue
+        raw_stem = Path(raw_name).stem
+        spectrum_file = f"{raw_stem}_rank{rank_or_charge}.idXML" if ranked else raw_name
         psm_rows.append({"Spectrum": f"{raw_stem}.{scan}.{scan}.{charge}",
-                         "Spectrum File": raw_name, "Peptide": peptide})
+                         "Spectrum File": spectrum_file, "Peptide": peptide})
     for peptide in sorted(peptide_groups):
         if peptide not in ambiguous:
             group = next(iter(peptide_groups[peptide]))
@@ -344,6 +386,8 @@ def export(
         ("psms_retained_after_resolution", mapped_psms),
         ("psms_without_epifany_match", unmatched_epifany_psms),
         ("psms_without_unique_group", unmapped_psms),
+        ("psms_before_duplicate_resolution", mapped_psms),
+        ("psms_after_duplicate_resolution", len(selected)),
         ("conflicting_tied_spectra", len(tied_spectra)),
         ("duplicate_spectrum_rows_collapsed", mapped_psms - len(tied_spectra) -
                                               len(selected)),
