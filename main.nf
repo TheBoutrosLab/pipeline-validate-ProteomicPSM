@@ -231,21 +231,24 @@ workflow {
 
         if (params.export_easypqp_reports) {
             // Group the unfiltered Percolator PEP results cohort-wide. Only
-            // ProteinProphet needs the pepXML / iProphet conversion path.
+            // ProteinProphet uses pepXML, with optional iProphet integration.
             // EasyPQP PSM selection uses the selected FDR estimator's q-values;
             // Epifany's output supplies associations when greedy resolution is enabled.
             if (params.protein_inference_algorithm == 'ProteinProphet') {
                 prepare_ProteinProphet_idXML(ch_rescored_idXML, file(params.decoy_database))
                 // OpenMS writes incorrect pepXML termini for non-Trypsin enzymes;
-                // repair each converted file before cohort-wide iProphet.
+                // repair each converted file before cohort-wide inference.
                 extract_ProteinProphet_EnzymeRule(prepare_ProteinProphet_idXML.out[0])
                 convert_ProteinProphet_pepXML(extract_ProteinProphet_EnzymeRule.out[0])
                 repair_ProteinProphet_pepXML(convert_ProteinProphet_pepXML.out[0])
                 prophet_pepxmls = repair_ProteinProphet_pepXML.out[0]
                     .map { sample_name, pepxml, search_engine -> pepxml }
                     .collect()
-                integrate_PSM_iProphet(prophet_pepxmls, file(params.decoy_database))
-                infer_ProteinGroups_ProteinProphet(integrate_PSM_iProphet.out.pepxml, file(params.decoy_database))
+                if (params.run_iprophet) {
+                    integrate_PSM_iProphet(prophet_pepxmls, file(params.decoy_database))
+                    prophet_pepxmls = integrate_PSM_iProphet.out.pepxml
+                }
+                infer_ProteinGroups_ProteinProphet(prophet_pepxmls, file(params.decoy_database))
                 convert_ProteinProphet_idXML(infer_ProteinGroups_ProteinProphet.out.protxml)
                 ch_protein_groups = convert_ProteinProphet_idXML.out.groups
             } else {

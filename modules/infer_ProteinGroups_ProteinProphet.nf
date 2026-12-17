@@ -5,13 +5,14 @@ process infer_ProteinGroups_ProteinProphet {
         mode: 'copy', pattern: '*.protXML'
 
     input:
-        path(input_pepxml)
+        path(input_pepxmls, arity: '1..*')
         path(database_fasta)
 
     output:
         path("${params.dataset_id}-ProteinProphet.protXML"), emit: protxml
 
     script:
+    def iprophet_option = params.run_iprophet ? '--iprophet' : ''
     """
     set -euo pipefail
     philosopher_bin=''
@@ -29,9 +30,8 @@ process infer_ProteinGroups_ProteinProphet {
     "\$philosopher_bin" database --annotate ${database_fasta} --prefix ${params.decoy_string}
     "\$philosopher_bin" proteinprophet \\
         --output ${params.dataset_id}-ProteinProphet \\
-        --iprophet \\
-        --minprob ${params.proteinprophet_min_probability} \\
-        ${input_pepxml}
+        ${iprophet_option} --minprob ${params.proteinprophet_min_probability} \\
+        ${input_pepxmls.join(' ')}
     mv ${params.dataset_id}-ProteinProphet.prot.xml ${params.dataset_id}-ProteinProphet.protXML
     """
 }

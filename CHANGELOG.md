@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Run cohort-wide ProteinProphet directly on repaired Percolator pepXML by default. Set `run_iprophet = true` to restore iProphet integration (#46).
+
 ## [2.4.5] - 2026-12-15
 
 ### Fixed
