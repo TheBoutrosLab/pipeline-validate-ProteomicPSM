@@ -75,6 +75,10 @@ protein_inference_algorithm:
   type: String
   required: false
   help: Non-ProtLoom protein grouping backend, ProteinProphet (default), Fido, or Epifany; Epiphany is an alias.
+run_iprophet:
+  type: Bool
+  required: false
+  help: Run cohort-wide iProphet before ProteinProphet for EasyPQP export. Default false.
 docker_image_fido:
   type: String
   required: false

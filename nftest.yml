@@ -35,7 +35,7 @@ cases:
     verbose: true
 
   - name: test-integration-ProteinProphet
-    message: DIA MSFragger integration test with iProphet and ProteinProphet EasyPQP export
+    message: DIA MSFragger integration test with direct cohort ProteinProphet and EasyPQP export
     nf_script: main.nf
     nf_config: test/test_integration_proteinprophet/test.config
     skip: false
