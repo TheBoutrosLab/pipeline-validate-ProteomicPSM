@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [2.4.6] - 2026-12-16
+
 ### Changed
 
 - Run cohort-wide ProteinProphet directly on repaired Percolator pepXML by default. Set `run_iprophet = true` to restore iProphet integration (#46).
@@ -156,4 +158,5 @@
 [2.4.3]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.2...v2.4.3
 [2.4.4]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.3...v2.4.4
 [2.4.5]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.4...v2.4.5
-[unreleased]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.5...HEAD
+[2.4.6]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.5...v2.4.6
+[unreleased]: https://github.com/TheBoutrosLab/pipeline-validate-ProteomicPSM/compare/v2.4.6...HEAD
